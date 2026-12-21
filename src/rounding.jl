@@ -1,7 +1,10 @@
 using Base: add12, mul12, significand_bits
-using Base.Math: ldexp
 
 const SysFloat = Union{Float32, Float64}
+
+# Cannot use `Base.mul12`: since Julia 1.10 its error term is wrong for
+# subnormal inputs on CPUs without hardware FMA (e.g. 32-bit x86).
+two_mul(a::T, b::T) where {T<:SysFloat} = (x = a * b; (x, fma(a, b, -x)))
 
 # N_min^s : The smallest positive subnormal number (=nextfloat(zero(T)))
 # N_max^s : The largest positive subnormal number (=prevfloat(floatmin(T)))
@@ -203,14 +206,14 @@ julia> mul_up(-0.0, -0.0)
 ```
 """
 function mul_up(a::T, b::T) where {T<:SysFloat}
-    x, y = mul12(a, b)
+    x, y = two_mul(a, b)
     if isinf(x)
         ifelse(x == typemin(x) && isfinite(a) && isfinite(b), -floatmax(x), x)
     elseif abs(x) >= product_errorfree_threshold(T) # not zero(x): (a, b) = (-2.1634867667116802e-200, 1.6930929484402486e-119) fails
         y > zero(y) ? nextfloat(x) : x
     else
         mult = product_underflow_mult(T)
-        s, s2 = mul12(a * mult, b * mult)
+        s, s2 = two_mul(a * mult, b * mult)
         t = (x * mult) * mult
         t < s || (t == s && s2 > zero(s2)) ? nextfloat(x) : x
     end
@@ -249,14 +252,14 @@ julia> mul_down(-0.0, -0.0)
 ```
 """
 function mul_down(a::T, b::T) where {T<:SysFloat}
-    x, y = mul12(a, b)
+    x, y = two_mul(a, b)
     if isinf(x)
         ifelse(x == typemax(x) && isfinite(a) && isfinite(b), floatmax(x), x)
     elseif abs(x) >= product_errorfree_threshold(T) # not zero(x): (a, b) = (6.640350825165134e-116, -1.1053488936824272e-202) fails
         y < zero(y) ? prevfloat(x) : x
     else
         mult = product_underflow_mult(T)
-        s, s2 = mul12(a * mult, b * mult)
+        s, s2 = two_mul(a * mult, b * mult)
         t = (x * mult) * mult 
         t > s || (t == s && s2 < zero(s2)) ? prevfloat(x) : x
     end
@@ -292,7 +295,7 @@ function div_up(a::T, b::T) where {T<:SysFloat}
             b *= mult
         end
         d = a / b
-        x, y = mul12(d, b)
+        x, y = two_mul(d, b)
         x < a || (x == a && y < zero(y)) ? nextfloat(d) : d
     end
 end
@@ -327,7 +330,7 @@ function div_down(a::T, b::T) where {T<:SysFloat}
                 b *= mult
         end
         d = a / b
-        x, y = mul12(d, b)
+        x, y = two_mul(d, b)
         x > a || (x == a && y > zero(y)) ? prevfloat(d) : d
     end
 end
@@ -357,10 +360,10 @@ function sqrt_up(a::SysFloat)
         invn = inverse_smallest_normal(typeof(a))
         a2 = a * invn^2
         d2 = d * invn
-        x, y = mul12(d2, d2)
+        x, y = two_mul(d2, d2)
         x < a2 || (x == a2 && y < zero(y)) ? nextfloat(d) : d
     else
-        x, y = mul12(d, d)
+        x, y = two_mul(d, d)
         x < a || (x == a  && y < zero(y)) ? nextfloat(d) : d
     end
 end
@@ -390,10 +393,10 @@ function sqrt_down(a::SysFloat)
         invn = inverse_smallest_normal(typeof(a))
         a2 = a * invn^2
         d2 = d * invn
-        x, y = mul12(d2, d2)
+        x, y = two_mul(d2, d2)
         x > a2 || (x == a2 && y > zero(y)) ? prevfloat(d) : d
     else
-        x, y = mul12(d, d)
+        x, y = two_mul(d, d)
         x > a || (x == a  && y > zero(y)) ? prevfloat(d) : d
     end
 end
