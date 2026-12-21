@@ -45,6 +45,26 @@ for T in (Float32, Float64)
     end
 end
 
+@testset "Regression: error-term underflow at the threshold" begin
+    a, b = 2.0776790884804032e-135, 5.69695663571225e-158
+    x = a * b
+    @test mul_up(a, b) == nextfloat(x)
+    @test mul_up(a, b) >= big(a) * big(b)
+    @test div_down(x, b) == prevfloat(a)
+    @test div_down(x, b) <= big(x) / big(b)
+
+    c = ldexp(Float32(2^23 - 1), -125)
+    @test sqrt_down(c) == prevfloat(sqrt(c))
+    @test big(sqrt_down(c))^2 <= big(c)
+end
+
+@testset "Regression: two-product without hardware FMA" begin
+    # subnormal factor
+    @test mul_down(-1.7976931348623157e308, 2.225073858507201e-308) == -3.999999999999999
+    # normal factor below 2^-969
+    @test mul_down(3.603465253120074e295, 3.159983676721289e-308) == 1.138689137949178e-12
+end
+
 @testset "Corner cases" begin
     # TODO
     # Add tests for Float32
